@@ -239,7 +239,7 @@ button.t-tog[aria-expanded="true"] svg{transform:rotate(90deg)}
 .chip.tag{background:transparent;color:var(--accent);padding:3px 2px;font-family:var(--f-mono)}
 .card .foot{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:nowrap;margin-top:auto;padding-top:4px;border-top:1px solid var(--line)}
 .card .when{font:11.5px var(--f-mono);color:var(--muted);min-width:0}
-.card .actions{display:flex;flex-wrap:wrap;gap:0}
+.card .actions{display:flex;flex-wrap:nowrap;flex:none;gap:0}
 .card .actions .icon-btn{padding:5px 6px;color:var(--muted)}
 .card .actions .icon-btn:hover{color:var(--ink)}
 .card .actions .btn{font-size:13px;padding:4px 7px}
@@ -298,6 +298,16 @@ header.top{align-items:center}
 .bm-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
 a.bm{display:inline-flex;align-items:center;gap:6px;font:600 14px var(--f-body);padding:8px 14px;border-radius:8px;border:1px dashed var(--accent);color:var(--accent);background:var(--sheet);text-decoration:none;cursor:grab}
 #settings ol{margin:0;padding-left:20px;line-height:1.7;font-size:14px}
+.lc{border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 12px;display:flex;flex-direction:column;gap:8px}
+.lc-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;max-height:50vh;overflow:auto}
+.lc-list li{display:flex;gap:8px;align-items:flex-start;padding:6px 2px;border-bottom:1px solid var(--line)}
+.lc-list li input{margin-top:3px;flex:none;width:18px;height:18px}
+.lc-list .t{flex:1;min-width:0;overflow-wrap:anywhere}
+.lc-list .t a{color:inherit}
+.lc-list .why{display:block;font-size:12px;color:var(--muted)}
+.lc-list .why.dead{color:var(--danger)}
+.lc-list .grp{font-size:13px;font-weight:600;padding-top:8px;border:0}
+.card .actions .icon-btn.del-armed{color:#fff;background:var(--danger);border-color:var(--danger);padding:5px 8px;font-size:12px;white-space:nowrap}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -454,6 +464,7 @@ https://youtu.be/dQw4w9WgXcQ"></textarea>
           <h2 id="h-lib">저장한 목록 <span class="stats" id="count"></span></h2>
           <div class="row" id="lib-tools">
             <button class="btn" id="fill-preview" type="button" hidden>썸네일 채우기</button>
+            <button class="btn" id="lc-start" type="button" hidden>끊긴 링크 찾기</button>
             <button class="btn" id="ai-classify" type="button" hidden>AI로 분류</button>
             <!-- 당장 안 써서 숨김 (2026-10-04). 다시 쓰려면 주석을 풀고 스크립트의 '보이는 것 복사·파일로 받기' 주석도 푼다.
             <button class="btn ghost" id="copy-all" type="button">보이는 것 복사</button>
@@ -485,6 +496,17 @@ https://youtu.be/dQw4w9WgXcQ"></textarea>
         <p class="note" id="store-note">저장소에 연결하는 중…</p>
         <div class="account" id="move-box" hidden><span class="note" id="move-text"></span><button class="btn" id="move-go" type="button">계정으로 옮기기</button></div>
         <p class="note" id="ai-status" hidden></p>
+        <section class="lc" id="lc-panel" aria-labelledby="lc-h" hidden>
+          <div class="row between"><h3 id="lc-h" class="label">끊긴 링크</h3>
+            <div class="row"><button class="btn ghost" id="lc-stop" type="button" hidden>멈추기</button><button class="btn ghost" id="lc-close" type="button">닫기</button></div></div>
+          <div class="progress" id="lc-progress" hidden><i></i></div>
+          <p class="note" id="lc-sum"></p>
+          <ul class="lc-list" id="lc-list"></ul>
+          <div class="row between" id="lc-foot" hidden>
+            <button class="btn ghost" id="lc-all" type="button">전체 선택</button>
+            <button class="btn danger-fill" id="lc-del" type="button" disabled>삭제</button>
+          </div>
+        </section>
         <div id="list"></div>
       </div>
     </div>
@@ -1634,6 +1656,16 @@ function card(n){
     const pen = el("button", { type: "button", class: "btn ghost icon-btn", "aria-label": "편집", title: "편집", onclick: () => { editing = n.id; render(); } });
     pen.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
     act.append(pen);
+    // 휴지통: 한 번 누르면 '지울까요?', 한 번 더 누르면 지운다 (3초 지나면 되돌아감)
+    const bin = el("button", { type: "button", class: "btn ghost icon-btn", "aria-label": "삭제", title: "삭제" });
+    const BIN = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>';
+    bin.innerHTML = BIN; let armT = 0;
+    bin.addEventListener("click", async () => {
+      if (!bin.classList.contains("del-armed")){ bin.classList.add("del-armed"); bin.textContent = "지울까요?"; bin.setAttribute("aria-label", "한 번 더 누르면 삭제"); clearTimeout(armT); armT = setTimeout(() => { bin.classList.remove("del-armed"); bin.innerHTML = BIN; bin.setAttribute("aria-label", "삭제"); }, 3000); return; }
+      clearTimeout(armT); bin.disabled = true;
+      try { await removeItem(n.id); toast("지웠습니다."); } catch { bin.disabled = false; toast("지우지 못했습니다."); }
+    });
+    act.append(bin);
   }
   c.append(el("div", { class: "foot" }, el("span", { class: "when", text: [srcName(n), fmtDate(n.savedAt || n.createdAt)].filter(Boolean).join(" · ") }), act));
   return c;
@@ -1797,6 +1829,76 @@ async function fillPreviews(ids){
   }
 }
 $("#fill-preview").addEventListener("click", () => fillPreviews());
+
+/* ================= 끊긴 링크 찾기 (웹 버전의 /api/check) ================= */
+// 지금 보이는 목록(검색·걸러 보기 적용)의 링크를 하나씩 열어 본다. 결과는 이 브라우저에 7일 기억해 다시 누르면 이어서 한다.
+// dead(없어짐)는 미리 골라 두고, maybe(의심)는 골라 두지 않는다. unknown(로그인·차단 등)은 지우지 않으니 목록에 넣지 않는다.
+const LC_KEY = "naemoeum.linkcheck.v1", LC_DAYS = 7;
+let lcRun = null, lcRes = [], lcArmed = false; const lcPick = new Set();
+const lcCache = (() => { try { const o = JSON.parse(localStorage.getItem(LC_KEY) || "{}"), lim = Date.now() - LC_DAYS * 864e5; for (const k in o) if (!(o[k].t > lim)) delete o[k]; return o; } catch { return {}; } })();
+const lcSave = () => { try { localStorage.setItem(LC_KEY, JSON.stringify(lcCache)); } catch {} };
+$("#lc-start").hidden = !CAN_PREVIEW;
+async function lcStart(){
+  const todo = visible().filter(i => i.url && /^https?:/.test(i.url));
+  if (!todo.length) return toast("점검할 링크가 없습니다.");
+  const run = lcRun = { stop: false }; lcRes = []; lcPick.clear(); lcArmed = false;
+  $("#lc-panel").hidden = false; $("#lc-stop").hidden = false; $("#lc-progress").hidden = false; $("#lc-start").disabled = true;
+  let idx = 0, done = 0, unknown = 0;
+  const bar = $("#lc-progress i");
+  const show = () => { bar.style.width = (done / todo.length * 100).toFixed(1) + "%"; lcRender(`${done.toLocaleString()} / ${todo.length.toLocaleString()} 확인 중`, unknown); };
+  const step = async () => {
+    while (idx < todo.length && !run.stop){
+      const n = todo[idx++]; let r = lcCache[n.url];
+      if (!r){
+        try { const x = await (await fetch("/api/check?url=" + encodeURIComponent(n.url))).json(); r = { s: x.state, r: x.reason || "", t: Date.now() }; } catch { r = { s: "unknown", r: "", t: 0 }; }
+        if (r.s !== "unknown"){ lcCache[n.url] = r; if (done % 20 === 0) lcSave(); }
+      }
+      if (r.s === "dead" || r.s === "maybe"){ lcRes.push({ id: n.id, s: r.s, r: r.r }); if (r.s === "dead") lcPick.add(n.id); }
+      else if (r.s === "unknown") unknown++;
+      done++; show();
+    }
+  };
+  show();
+  try { await Promise.all(Array.from({ length: 6 }, step)); }
+  finally {
+    lcSave(); if (lcRun === run) lcRun = null;
+    $("#lc-stop").hidden = true; $("#lc-progress").hidden = true; $("#lc-start").disabled = false;
+    lcRender(run.stop ? `${done.toLocaleString()}개 확인하고 멈췄습니다.` : `${todo.length.toLocaleString()}개 확인했습니다.`, unknown);
+  }
+}
+function lcRender(head, unknown){
+  const live = lcRes.filter(x => items.some(i => i.id === x.id));
+  const dead = live.filter(x => x.s === "dead"), maybe = live.filter(x => x.s === "maybe");
+  if (head != null) lcRender.head = head; if (unknown != null) lcRender.unknown = unknown;
+  $("#lc-sum").textContent = [lcRender.head, `없어짐 ${dead.length}`, `의심 ${maybe.length}`, lcRender.unknown ? `확인 못 함 ${lcRender.unknown}` : ""].filter(Boolean).join(" · ");
+  const ul = $("#lc-list"); ul.textContent = "";
+  const row = x => {
+    const n = items.find(i => i.id === x.id); const cb = el("input", { type: "checkbox", "aria-label": "선택" }); cb.checked = lcPick.has(x.id);
+    cb.addEventListener("change", () => { cb.checked ? lcPick.add(x.id) : lcPick.delete(x.id); lcArmed = false; lcTools(); });
+    const href = safeHref(n.url), name = cardTitle(n.title) || defaultTitle(n.url);
+    ul.append(el("li", {}, cb, el("span", { class: "t" }, href ? el("a", { href, target: "_blank", rel: "noopener", text: name }) : name, el("span", { class: "why" + (x.s === "dead" ? " dead" : ""), text: [x.r, srcName(n)].filter(Boolean).join(" · ") }))));
+  };
+  if (dead.length){ ul.append(el("li", { class: "grp", text: "없어진 링크" })); dead.forEach(row); }
+  if (maybe.length){ ul.append(el("li", { class: "grp", text: "없어졌을 수 있음 (열어 보고 고르세요)" })); maybe.forEach(row); }
+  $("#lc-foot").hidden = !live.length; lcTools();
+}
+function lcTools(){
+  const ids = [...lcPick].filter(id => items.some(i => i.id === id)), b = $("#lc-del"), n = ids.length;
+  b.disabled = !n || !!lcRun; b.textContent = !n ? "삭제" : lcArmed ? `${n.toLocaleString()}개를 지울까요?` : `고른 ${n.toLocaleString()}개 삭제`;
+  const all = lcRes.filter(x => items.some(i => i.id === x.id));
+  $("#lc-all").textContent = all.length && all.every(x => lcPick.has(x.id)) ? "선택 해제" : "전체 선택";
+}
+$("#lc-start").addEventListener("click", () => { if (!lcRun) lcStart(); });
+$("#lc-stop").addEventListener("click", () => { if (lcRun) lcRun.stop = true; });
+$("#lc-close").addEventListener("click", () => { if (lcRun) lcRun.stop = true; $("#lc-panel").hidden = true; });
+$("#lc-all").addEventListener("click", () => { const all = lcRes.filter(x => items.some(i => i.id === x.id)); const on = all.length && all.every(x => lcPick.has(x.id)); all.forEach(x => on ? lcPick.delete(x.id) : lcPick.add(x.id)); lcArmed = false; lcRender(); });
+$("#lc-del").addEventListener("click", async () => {
+  const ids = [...lcPick].filter(id => items.some(i => i.id === id)); if (!ids.length) return;
+  if (!lcArmed){ lcArmed = true; lcTools(); return; }
+  const b = $("#lc-del"); b.disabled = true; b.textContent = "지우는 중…";
+  try { await removeItems(ids); toast(`${ids.length.toLocaleString()}개를 지웠습니다.`); } catch { toast("일부를 지우지 못했습니다."); }
+  ids.forEach(id => lcPick.delete(id)); lcArmed = false; lcRender();
+});
 
 // 내모음으로 보내기: 북마크바 버튼이 지금 화면의 글을 #nm= 뒤에 담아 웹 버전을 연다
 const NM_HOME = "https://naemoeum.vercel.app/";
