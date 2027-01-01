@@ -158,6 +158,8 @@ header.top{position:sticky;top:0;z-index:20;background:var(--paper);padding-bloc
 @media (max-width:860px){.fbtn{width:auto;border:1px solid var(--line);padding:4px 10px;border-radius:999px;font-size:13px}}
 
 .lib-main{display:flex;flex-direction:column;gap:12px;min-width:0}
+/* 폰: 검색 줄을 주제보다 먼저 */
+@media (max-width:860px){.lib{display:flex;flex-direction:column;align-items:stretch;gap:12px}.lib > *{min-width:0}.lib-main{display:contents}.lib-head{order:-1}}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .toolbar input[type=search]{flex:1 1 220px;width:auto}
 .active-filters{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
@@ -469,7 +471,7 @@ https://youtu.be/dQw4w9WgXcQ"></textarea>
           </div>
         </div>
         <div class="toolbar">
-          <input type="search" id="q" placeholder="제목, 내용, 주소, 태그로 찾기" aria-label="저장한 목록 검색">
+          <input type="search" id="q" placeholder="검색" aria-label="저장한 목록 검색">
           <select id="sort" aria-label="정렬">
             <option value="new">최근 저장한 순</option>
             <option value="old">오래된 순</option>
@@ -1373,7 +1375,8 @@ function setLayout(v, save){
   document.querySelectorAll(".viewsw button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
   if (save){ try { localStorage.setItem(VIEW_KEY, view); } catch {} if (store === "sb" && sb) sb.auth.updateUser({ data: { listView: view } }).catch(() => {}); }
 }
-let q = "", sort = "new"; const expanded = new Set(); let editing = null;
+let q = "", sort = "new";
+const qTerms = () => q.toLowerCase().split(/\s+/).filter(Boolean); const expanded = new Set(); let editing = null;
 // 여러 개 지우기: '삭제'를 누르면 카드마다 체크칸이 생긴다
 let selecting = false, delArmed = false, onPage = []; const picked = new Set();
 function setSelecting(on){ selecting = on; picked.clear(); delArmed = false; $("#lib-tools").hidden = on; $("#sel-tools").hidden = !on; editing = null; render(); }
@@ -1412,7 +1415,9 @@ function matches(i, skip){
     if (k === "topic" && F.topic === ETC){ if (!smallTopics.has(i.topic || NO_TOPIC)) return false; continue; }
     if (!valOf(i, k).includes(F[k])) return false;
   }
-  if (q){ const ql = q.toLowerCase(); if (![i.title, i.text, i.desc, i.url, i.platform, i.topic, i.sub, i.savedFrom, i.tags.join(" ")].join(" ").toLowerCase().includes(ql)) return false; }
+  if (q){ // 띄어 쓴 낱말은 모두 들어 있어야 하고, 띄어쓰기는 달라도 찾는다
+    const hay = [i.title, i.text, i.desc, i.url, i.platform, i.topic, i.sub, i.savedFrom, i.tags.join(" ")].join(" ").toLowerCase(), hay2 = hay.replace(/\s+/g, "");
+    if (!qTerms().every(w => hay.includes(w) || hay2.includes(w))) return false; }
   return true;
 }
 function countsFor(k){
@@ -1506,9 +1511,14 @@ function renderFilters(){
 }
 function fmtDate(iso){ const d = new Date(iso); if (isNaN(d)) return ""; const p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}`; }
 function hl(node, text, needle){
-  text = String(text || ""); if (!needle){ node.textContent = text; return node; }
-  const lower = text.toLowerCase(), nl = needle.toLowerCase(); let i = 0, j;
-  while ((j = lower.indexOf(nl, i)) !== -1){ node.append(text.slice(i, j), el("mark", { text: text.slice(j, j + needle.length) })); i = j + needle.length; }
+  text = String(text || ""); const ws = String(needle || "").toLowerCase().split(/\s+/).filter(Boolean);
+  if (!ws.length){ node.textContent = text; return node; }
+  const lower = text.toLowerCase(); let i = 0;
+  for (;;){ // 낱말 여럿 중 가장 먼저 나오는 것부터 칠한다
+    let j = -1, len = 0; ws.forEach(w => { const k = lower.indexOf(w, i); if (k !== -1 && (j === -1 || k < j || (k === j && w.length > len))){ j = k; len = w.length; } });
+    if (j === -1) break;
+    node.append(text.slice(i, j), el("mark", { text: text.slice(j, j + len) })); i = j + len;
+  }
   node.append(text.slice(i)); return node;
 }
 const safeHref = u => /^https?:\/\//i.test(u || "") ? u : null;
@@ -1678,6 +1688,7 @@ function render(){
     return;
   }
   const vs = visible();
+  if (vs.length !== items.length) $("#count").textContent = `${vs.length.toLocaleString()} / ${items.length.toLocaleString()}개`;
   if (!vs.length){ list.append(el("div", { class: "empty", text: "조건에 맞는 항목이 없습니다. 검색어나 걸러 보기를 풀어 보세요." })); return; }
   // 페이지 나누기: 검색·걸러 보기·정렬이 바뀌면 1페이지로
   const key = JSON.stringify([q, sort, F]);
